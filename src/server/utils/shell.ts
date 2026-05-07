@@ -208,6 +208,7 @@ export function warmupShellPath(): Promise<void> {
                 encoding: 'utf-8',
                 timeout: 5000,
                 maxBuffer: 1024 * 1024,
+                stdio: ['ignore', 'pipe', 'pipe'],
             },
             (error, stdout) => {
                 try {
