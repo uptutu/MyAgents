@@ -72,12 +72,40 @@ if command -v dpkg >/dev/null 2>&1; then
     fi
     echo -e "${GREEN}✓ 系统依赖齐全 (Debian/Ubuntu)${NC}"
 else
-    echo -e "${YELLOW}⚠ 未检测到 dpkg (非 Debian/Ubuntu 发行版)${NC}"
-    echo -e "${YELLOW}  请确保已安装: pkg-config, openssl-devel/libssl-dev, gtk3-devel/libgtk-3-dev,${NC}"
-    echo -e "${YELLOW}    libayatana-appindicator-devel/libayatana-appindicator3-dev,${NC}"
-    echo -e "${YELLOW}    librsvg2-devel/librsvg2-dev, webkit2gtk4.1-devel/libwebkit2gtk-4.1-dev,${NC}"
-    echo -e "${YELLOW}    patchelf${NC}"
-    echo -e "${YELLOW}  Tauri 构建如缺库会给出明确错误。继续...${NC}"
+    # Arch / Manjaro 版本 gate: webkit2gtk-4.1 需要 pacman >= 2023（Arch 滚动更新天然满足）
+    if command -v pacman >/dev/null 2>&1; then
+        # Arch 依赖映射：dpkg 包名 → pacman 包名
+        declare -A ARCH_DEPS=(
+            [pkg-config]="pkg-config"
+            [libssl-dev]="openssl"
+            [libgtk-3-dev]="gtk3"
+            [libayatana-appindicator3-dev]="libayatana-appindicator"
+            [librsvg2-dev]="librsvg"
+            [libwebkit2gtk-4.1-dev]="webkit2gtk-4.1"
+            [patchelf]="patchelf"
+        )
+
+        missing=()
+        for _dpkg_pkg in "${!ARCH_DEPS[@]}"; do
+            arch_pkg="${ARCH_DEPS[$_dpkg_pkg]}"
+            if ! pacman -Q "$arch_pkg" >/dev/null 2>&1; then
+                missing+=("$arch_pkg")
+            fi
+        done
+        unset _dpkg_pkg arch_pkg
+
+        if [ ${#missing[@]} -gt 0 ]; then
+            echo -e "${RED}缺少系统依赖 (Arch Linux):${NC} ${missing[*]}"
+            echo -e "${YELLOW}运行: sudo pacman -S --needed base-devel ${missing[*]}${NC}"
+            exit 1
+        fi
+        echo -e "${GREEN}✓ 系统依赖齐全 (Arch Linux)${NC}"
+    else
+        echo -e "${YELLOW}⚠ 未检测到 dpkg 或 pacman (未知发行版)${NC}"
+        echo -e "${YELLOW}  请确保已安装: pkg-config, openssl, gtk3, libayatana-appindicator,${NC}"
+        echo -e "${YELLOW}    librsvg, webkit2gtk-4.1, patchelf${NC}"
+        echo -e "${YELLOW}  Tauri 构建如缺库会给出明确错误。继续...${NC}"
+    fi
 fi
 echo ""
 
@@ -201,7 +229,24 @@ cp "$CLAUDE_SRC" "$CLAUDE_DEST"
 chmod +x "$CLAUDE_DEST"
 echo -e "  ${GREEN}✓ Claude native binary (${SDK_TRIPLE}) 就绪${NC}"
 
-npm run tauri:build -- --target "$TARGET" --bundles appimage,deb
+# cuse 没有 Linux 二进制，临时从 externalBin 中移除
+# 用 node 做安全的 JSON 操作，避免 sed 破坏 JSON 结构
+CONFIG_FILE="${PROJECT_DIR}/src-tauri/tauri.conf.json"
+CONFIG_BACKUP="${CONFIG_FILE}.bak"
+cp "$CONFIG_FILE" "$CONFIG_BACKUP"
+node -e "
+const fs = require('fs');
+const c = JSON.parse(fs.readFileSync('$CONFIG_FILE', 'utf8'));
+c.bundle.externalBin = [];
+c.bundle.createUpdaterArtifacts = false;
+fs.writeFileSync('$CONFIG_FILE', JSON.stringify(c, null, 2) + '\n');
+"
+
+# 只构建 deb（AppImage 在 Arch 上 linuxdeploy AppImage 经常 FUSE 失败）
+npm run tauri:build -- --target "$TARGET" --bundles deb
+
+# 恢复原始配置
+mv "$CONFIG_BACKUP" "$CONFIG_FILE"
 
 echo ""
 BUNDLE_DIR="${PROJECT_DIR}/src-tauri/target/${TARGET}/release/bundle"

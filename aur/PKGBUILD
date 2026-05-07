@@ -1,0 +1,119 @@
+# Maintainer: MyAgents Team <myagents.io@gmail.com>
+# AUR Package: myagents — Desktop AI Agent (Tauri + Claude Agent SDK)
+
+pkgname=myagents
+pkgver=0.2.10
+pkgrel=1
+pkgdesc='Desktop AI Agent powered by Claude — multi-tab chat, IM bots, cron tasks, and more'
+arch=('x86_64' 'aarch64')
+url='https://myagents.io'
+license=('Apache-2.0')
+depends=('webkit2gtk-4.1' 'openssl' 'gtk3' 'libayatana-appindicator' 'librsvg' 'patchelf' 'fuse2')
+makedepends=('rust>=1.81' 'nodejs>=22' 'npm' 'base-devel')
+source=("myagents-${pkgver}.tar.gz::https://github.com/hAcKlyc/MyAgents/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cd "MyAgents-${pkgver}"
+
+    # Install JS dependencies
+    npm install
+
+    # Pre-build JS bundles (beforeBuildCommand)
+    npm run build:server
+    npm run build:bridge
+    npm run build:cli
+
+    # Fill tsx-runtime resources (Plugin Bridge requires absolute path to this)
+    LINUX_TSX_CPU=$([[ "$(uname -m)" == "aarch64" || "$(uname -m)" == "arm64" ]] && echo "arm64" || echo "x64")
+    npm run build:tsx-runtime -- linux "${LINUX_TSX_CPU}"
+
+    # Pre-install sharp image processing runtime
+    SHARP_DIR="src-tauri/resources/sharp-runtime"
+    rm -rf "$SHARP_DIR"
+    mkdir -p "$SHARP_DIR"
+    cat > "$SHARP_DIR/package.json" <<'SHARP_PKG'
+{
+  "name": "sharp-runtime",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": { "sharp": "0.34.5" }
+}
+SHARP_PKG
+    (cd "$SHARP_DIR" && npm install --no-audit --no-fund --no-save --ignore-scripts)
+    LINUX_ARCH_SUFFIX=$([[ "$(uname -m)" == "aarch64" || "$(uname -m)" == "arm64" ]] && echo "arm64" || echo "x64")
+    (cd "$SHARP_DIR" && npm install --no-save --force --no-audit --no-fund --ignore-scripts \
+        "@img/sharp-linux-${LINUX_ARCH_SUFFIX}@0.34.5" \
+        "@img/sharp-libvips-linux-${LINUX_ARCH_SUFFIX}@1.2.4" \
+        "@img/sharp-linuxmusl-${LINUX_ARCH_SUFFIX}@0.34.5" \
+        "@img/sharp-libvips-linuxmusl-${LINUX_ARCH_SUFFIX}@1.2.4")
+
+    # Download bundled Node.js v24 for runtime consistency
+    scripts/download_nodejs.sh
+
+    # Copy SDK native binary for the current architecture
+    if [ "$(uname -m)" = "aarch64" ]; then
+        SDK_TRIPLE="linux-arm64"
+    else
+        SDK_TRIPLE="linux-x64"
+    fi
+    mkdir -p src-tauri/resources/claude-agent-sdk
+    cp "node_modules/@anthropic-ai/claude-agent-sdk-${SDK_TRIPLE}/claude" \
+       src-tauri/resources/claude-agent-sdk/claude
+    chmod +x src-tauri/resources/claude-agent-sdk/claude
+
+    # cuse has no Linux binary — remove from externalBin before Tauri build
+    node -e "
+    const fs = require('fs');
+    const c = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8'));
+    c.bundle.externalBin = [];
+    fs.writeFileSync('src-tauri/tauri.conf.json', JSON.stringify(c, null, 2) + '\n');
+    "
+
+    # Build frontend
+    npm run build:web
+
+    # Tauri build (AppImage)
+    npm run tauri build -- --bundles appimage
+}
+
+package() {
+    cd "MyAgents-${pkgver}"
+
+    # Find the AppImage
+    APPIMAGE=$(find src-tauri/target -name "*.AppImage" -type f | head -1)
+    if [ -z "$APPIMAGE" ]; then
+        echo "ERROR: AppImage not found after build!"
+        exit 1
+    fi
+
+    # Install AppImage to /opt/myagents/
+    install -dm755 "${pkgdir}/opt/myagents"
+    install -Dm755 "$APPIMAGE" "${pkgdir}/opt/myagents/MyAgents.AppImage"
+
+    # Desktop entry
+    install -dm755 "${pkgdir}/usr/share/applications"
+    cat > "${pkgdir}/usr/share/applications/myagents.desktop" << EOF
+[Desktop Entry]
+Name=MyAgents
+Comment=Desktop AI Agent powered by Claude
+Exec=/opt/myagents/MyAgents.AppImage
+Icon=myagents
+Terminal=false
+Type=Application
+Categories=Development;Utility;
+EOF
+
+    # Icon (use 128x128.png as the application icon)
+    install -dm755 "${pkgdir}/usr/share/icons/hicolor/128x128/apps"
+    install -Dm644 "src-tauri/icons/128x128.png" \
+        "${pkgdir}/usr/share/icons/hicolor/128x128/apps/myagents.png"
+
+    # Also install 256x256 if available from the build output
+    local LARGE_ICON=$(find src-tauri/target -name "128x128@2x.png" -type f | head -1)
+    if [ -n "$LARGE_ICON" ]; then
+        install -dm755 "${pkgdir}/usr/share/icons/hicolor/256x256/apps"
+        install -Dm644 "$LARGE_ICON" \
+            "${pkgdir}/usr/share/icons/hicolor/256x256/apps/myagents.png"
+    fi
+}

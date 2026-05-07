@@ -11,7 +11,7 @@ use tauri::{
 #[cfg(target_os = "macos")]
 use tauri::image::Image;
 
-use crate::{ulog_debug, ulog_error, ulog_info, ulog_warn};
+use crate::{ulog_debug, ulog_error, ulog_info};
 
 /// Menu item IDs for tray right-click menu
 const MENU_OPEN: &str = "open";

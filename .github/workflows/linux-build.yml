@@ -1,0 +1,99 @@
+name: Linux Build (AppImage + deb)
+
+on:
+  push:
+    branches:
+      - 'dev/*'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-build:
+    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        target:
+          - x86_64-unknown-linux-gnu
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential libssl-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev \
+            libwebkit2gtk-4.1-dev patchelf pkg-config \
+            file libfuse2
+
+      - name: Install JS dependencies
+        run: npm install
+
+      - name: Build Sidecar / Bridge / CLI
+        run: |
+          npm run build:server
+          npm run build:bridge
+          npm run build:cli
+
+      - name: Build frontend
+        run: npm run build:web
+
+      - name: Download bundled Node.js
+        run: scripts/download_nodejs.sh
+
+      - name: Copy SDK native binary
+        run: |
+          mkdir -p src-tauri/resources/claude-agent-sdk
+          SDK_TRIPLE="linux-x64"
+          cp "node_modules/@anthropic-ai/claude-agent-sdk-${SDK_TRIPLE}/claude" \
+             src-tauri/resources/claude-agent-sdk/claude
+          chmod +x src-tauri/resources/claude-agent-sdk/claude
+
+      - name: Tauri build
+        run: npx tauri build --target ${{ matrix.target }} --bundles appimage,deb
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyAgents-${{ matrix.target }}.AppImage
+          path: src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+          retention-days: 30
+
+      - name: Upload deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyAgents-${{ matrix.target }}.deb
+          path: src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+          retention-days: 30
+
+      - name: Upload to R2 (tag only)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          # Install rclone
+          curl https://rclone.org/install.sh | sudo bash
+          # Run publish script
+          chmod +x ./publish_release.sh
+          ./publish_release.sh || echo "Publish failed, artifacts still uploaded"

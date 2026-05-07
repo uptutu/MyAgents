@@ -1,0 +1,23 @@
+pkgbase = myagents
+	pkgdesc = Desktop AI Agent powered by Claude — multi-tab chat, IM bots, cron tasks, and more
+	pkgver = 0.2.10
+	pkgrel = 1
+	url = https://myagents.io
+	arch = x86_64
+	arch = aarch64
+	license = Apache-2.0
+	makedepends = rust>=1.81
+	makedepends = nodejs>=22
+	makedepends = npm
+	makedepends = base-devel
+	depends = webkit2gtk-4.1
+	depends = openssl
+	depends = gtk3
+	depends = libayatana-appindicator
+	depends = librsvg
+	depends = patchelf
+	depends = fuse2
+	source = myagents-0.2.10.tar.gz::https://github.com/hAcKlyc/MyAgents/archive/refs/tags/v0.2.10.tar.gz
+	sha256sums = SKIP
+
+pkgname = myagents

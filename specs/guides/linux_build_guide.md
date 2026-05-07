@@ -144,6 +144,53 @@ sudo apt-get install -y fuse libfuse2
 ./MyAgents_0.2.0_amd64.AppImage --appimage-extract-and-run
 ```
 
+## Arch Linux 专属
+
+### AUR 安装（推荐）
+
+```bash
+# 使用 yay
+yay -S myagents
+
+# 或使用 paru
+paru -S myagents
+```
+
+安装后通过应用菜单启动，或运行 `MyAgents.AppImage`（位于 `/opt/myagents/`）。
+
+> **更新**：AUR 包随上游 tag 更新。运行 `yay -Syu myagents` 或 `paru -Syu myagents` 即可更新。
+
+### 手动构建
+
+```bash
+# 1. 安装构建依赖
+sudo pacman -S --needed base-devel rust nodejs npm webkit2gtk-4.1 openssl gtk3 libayatana-appindicator librsvg patchelf fuse2
+
+# 2. 克隆仓库 & 初始化
+git clone https://github.com/hAcKlyc/MyAgents.git
+cd MyAgents
+./setup.sh
+
+# 3. 构建
+./build_linux.sh
+```
+
+`build_linux.sh` 在 Arch 上会自动检测 pacman 并校验系统依赖是否齐全。
+
+### AppImage 在 Arch 上的注意事项
+
+Arch 默认内核自 6.12 起已合并 FUSE 到内核，但 **用户态 libfuse2** 仍需单独安装：
+
+```bash
+sudo pacman -S fuse2
+```
+
+如果你使用的是较新的 Arch 系统（内核 ≥ 6.12）且 AppImage 报 FUSE 错误，尝试：
+
+```bash
+./MyAgents_*.AppImage --appimage-extract-and-run
+```
+
 ## 发布 / CI
 
 [`publish_linux.sh`]（待建 —— 当前手动上传）：产物上传到 R2 的 `https://releases.myagents.io/linux/` 路径；Tauri updater manifest 自动包含 Linux 条目。
