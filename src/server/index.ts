@@ -1487,6 +1487,7 @@ async function main() {
   //      coincidence where the old ordering depended on pre-warm's 500ms
   //      debounce outlasting the few µs between these two calls.
   setSidecarPort(port);
+  startupBeacon('setSidecarPort done');
 
   // ── Deferred init gate ──────────────────────────────────────────────────
   // Everything heavy (skill seed, socks bridge, initializeAgent, external
@@ -1509,6 +1510,7 @@ async function main() {
   // without changing signatures.
   (globalThis as { __myagentsDeferredInit?: Promise<void> }).__myagentsDeferredInit =
     deferredInitPromise;
+  startupBeacon('deferredInitPromise created');
 
   /**
    * Extract the bridge token from a `/bridge/<token>/v1/messages` URL.
@@ -1592,6 +1594,7 @@ async function main() {
   };
 
   console.log(`[startup] HTTP server binding to 127.0.0.1:${port}...`);
+  startupBeacon('about to call honoServe');
 
   honoServe({
     // Explicit 127.0.0.1 for Rust proxy compatibility (IPv4).
