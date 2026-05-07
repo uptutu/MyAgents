@@ -2177,20 +2177,27 @@ async function buildSdkMcpServers(): Promise<Record<string, McpServerEntry>> {
       // Defensive: args may be non-array (e.g. boolean `true`) due to CLI parsing bugs or manual config edits
       let args = [...(Array.isArray(server.args) ? server.args : [])];
 
-      // Sentinel: bundled cuse (computer-use) binary — resolve to the
-      // platform-specific path shipped in the app bundle. If the binary is
-      // missing (unsupported platform, or a dev build without the binary
-      // downloaded yet), skip the MCP with a warning rather than crashing
-      // the session.
+      // Sentinel: bundled computer-use MCP — resolve to the platform-specific
+      // command. macOS/Windows use the bundled cuse binary; Linux uses npx
+      // to launch the open-source `computer-use-mcp` package. If the binary
+      // is missing on macOS/Windows (dev build without download_cuse.sh),
+      // skip the MCP with a warning rather than crashing the session.
       if (command === '__bundled_cuse__') {
-        const { getBundledCusePath } = await import('./utils/runtime');
-        const cusePath = getBundledCusePath();
-        if (!cusePath) {
-          console.warn(`[agent] MCP ${server.id}: bundled cuse binary not found (platform=${process.platform}); skipping. Run scripts/download_cuse.sh to install.`);
+        const { getComputerUseMcpConfig } = await import('./utils/runtime');
+        const cuConfig = getComputerUseMcpConfig();
+        if (!cuConfig) {
+          console.warn(`[agent] MCP ${server.id}: computer-use binary not found (platform=${process.platform}); skipping. Run scripts/download_cuse.sh to install.`);
           continue;
         }
-        command = cusePath;
-        console.log(`[agent] MCP ${server.id}: resolved to bundled cuse at ${cusePath}`);
+        if (cuConfig.type === 'binary') {
+          command = cuConfig.path;
+          console.log(`[agent] MCP ${server.id}: resolved to bundled computer-use at ${cuConfig.path}`);
+        } else {
+          // Linux: npx-based computer-use-mcp
+          command = cuConfig.command;
+          args = cuConfig.args;
+          console.log(`[agent] MCP ${server.id}: using npx computer-use-mcp (${command} ${args.join(' ')})`);
+        }
       }
 
       // For npx commands: prefer system npx → bundled Node.js npx → bun x

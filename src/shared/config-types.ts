@@ -908,13 +908,14 @@ export const PRESET_MCP_SERVERS: McpServerDefinition[] = [
     name: 'Cuse 电脑控制',
     description: '让 AI 直接操作你的电脑：截图、点击、输入、滚动。',
     type: 'stdio',
-    // Sentinel resolved at MCP launch to the bundled cuse binary path —
-    // see getBundledCusePath() in src/server/utils/runtime.ts.
+    // Sentinel resolved at MCP launch to the platform-specific command —
+    // macOS/Windows: bundled cuse binary via getComputerUseMcpConfig()
+    // Linux: npx computer-use-mcp package
     command: '__bundled_cuse__',
     args: ['mcp', '--caller-app', 'MyAgents'],
     isBuiltin: true,
     isFree: true,
-    platforms: ['darwin', 'win32'],
+    platforms: ['darwin', 'win32', 'linux'],
   },
 ];
 

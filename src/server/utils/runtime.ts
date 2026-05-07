@@ -208,39 +208,51 @@ export function getBundledRuntimePath(): string {
 }
 
 /**
- * Get the absolute path to the bundled cuse (computer-use MCP) binary.
- *
- * Layout mirrors bundled bun:
- * - macOS (prod):     <bundle>/Contents/MacOS/cuse
- * - Windows (prod):   <install-dir>/cuse.exe (flat, alongside bun.exe + server-dist.js)
- * - Dev:              <project>/src-tauri/binaries/cuse-<target-triple>[.exe]
- *
- * Returns null on unsupported platforms (Linux) or when the binary is
- * missing — callers (MCP resolver) are responsible for gracefully disabling
- * the cuse preset in that case.
+ * Result of resolving the computer-use MCP command for the current platform.
+ * On macOS/Windows this is a binary path; on Linux this is an npx invocation.
  */
-export function getBundledCusePath(): string | null {
-  // Hard platform gate: cuse only ships macOS + Windows binaries.
-  if (process.platform !== 'darwin' && process.platform !== 'win32') {
-    return null;
-  }
+export type ComputerUseMcpConfig =
+  | { type: 'binary'; path: string }
+  | { type: 'npx'; command: string; args: string[] }
+  | null;
 
+/**
+ * Get the computer-use MCP configuration for the current platform.
+ *
+ * Platform strategy:
+ * - macOS (prod):     bundled cuse binary via externalBin → `{ type: 'binary', path }`
+ * - Windows (prod):   bundled cuse binary → `{ type: 'binary', path }`
+ * - Linux:            npx `computer-use-mcp` package → `{ type: 'npx', command: 'npx', args: ['-y', 'computer-use-mcp'] }`
+ * - Dev (macOS/Win):  src-tauri/binaries/cuse-<triple> → `{ type: 'binary', path }`
+ * - Dev (Linux):      same as prod Linux → npx
+ *
+ * Returns null only when macOS/Windows binary is missing in dev builds
+ * (user hasn't run download_cuse.sh). Linux always returns npx config.
+ */
+export function getComputerUseMcpConfig(): ComputerUseMcpConfig {
   const scriptDir = getScriptDir();
 
+  // ── Linux: use npx-based computer-use-mcp ──────────────────────────
+  if (process.platform === 'linux') {
+    return {
+      type: 'npx',
+      command: 'npx',
+      args: ['-y', 'computer-use-mcp'],
+    };
+  }
+
+  // ── macOS / Windows: bundled binary ────────────────────────────────
   if (isWindows()) {
-    // Production: flat layout, cuse.exe next to bun.exe / server-dist.js
+    // Production: flat layout, cuse.exe next to server-dist.js
     const prodBin = resolve(scriptDir, 'cuse.exe');
-    if (existsSync(prodBin)) return prodBin;
+    if (existsSync(prodBin)) return { type: 'binary', path: prodBin };
   } else {
     // macOS production: Contents/MacOS/cuse (sibling of bun, via externalBin)
     const prodBin = resolve(scriptDir, '..', 'MacOS', 'cuse');
-    if (existsSync(prodBin)) return prodBin;
+    if (existsSync(prodBin)) return { type: 'binary', path: prodBin };
   }
 
   // Development: walk up from scriptDir to find src-tauri/binaries/cuse-<triple>.
-  // download_cuse.sh always writes both macOS target triples (same
-  // universal binary), so checking the arch-matching triple is enough —
-  // no alt-triple fallback needed.
   const triple = isWindows()
     ? 'cuse-x86_64-pc-windows-msvc.exe'
     : (process.arch === 'arm64'
@@ -250,7 +262,7 @@ export function getBundledCusePath(): string | null {
   let dir = scriptDir;
   for (let i = 0; i < 6; i++) {
     const devBin = resolve(dir, 'src-tauri', 'binaries', triple);
-    if (existsSync(devBin)) return devBin;
+    if (existsSync(devBin)) return { type: 'binary', path: devBin };
     dir = dirname(dir);
   }
 
